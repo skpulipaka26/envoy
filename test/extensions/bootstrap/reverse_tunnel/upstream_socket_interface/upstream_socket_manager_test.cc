@@ -2372,6 +2372,63 @@ TEST_F(TestUpstreamSocketManager, FindStartTimeReturnsValueIfFound) {
   EXPECT_EQ(*findStartTime(123), MonotonicTime(std::chrono::milliseconds(1000)));
 }
 
+TEST_F(TestUpstreamSocketManager, SkipDetailedStatsSuppressesPerNodeGauges) {
+  config_.set_enable_detailed_stats(true);
+  extension_ =
+      std::make_unique<ReverseTunnelAcceptorExtension>(*socket_interface_, context_, config_);
+  socket_manager_ = std::make_unique<UpstreamSocketManager>(dispatcher_, extension_.get());
+
+  socket_manager_->addConnectionSocket("steady-node", "steady-cluster", createMockSocket(201),
+                                       std::chrono::seconds(10), true, "", "", "", false,
+                                       /*skip_detailed_stats=*/false);
+  socket_manager_->addConnectionSocket("eph-node-1", "eph-node-1", createMockSocket(202),
+                                       std::chrono::seconds(10), true, "", "", "", false,
+                                       /*skip_detailed_stats=*/true);
+
+  auto has_gauge = [&](const std::string& substr) {
+    for (const auto& gauge : stats_store_.gauges()) {
+      if (gauge->name().find(substr) != std::string::npos) {
+        return true;
+      }
+    }
+    return false;
+  };
+
+  EXPECT_TRUE(has_gauge("steady-node"));
+  EXPECT_TRUE(has_gauge("steady-cluster"));
+  EXPECT_FALSE(has_gauge("eph-node-1"));
+
+  // Closing the ephemeral socket still creates no detailed gauges.
+  socket_manager_->markSocketDead(202);
+  EXPECT_FALSE(has_gauge("eph-node-1"));
+  socket_manager_->markSocketDead(201);
+}
+
+TEST_F(TestUpstreamSocketManager, HandoffPreservesSkipDetailedStats) {
+  config_.set_enable_detailed_stats(true);
+  extension_ =
+      std::make_unique<ReverseTunnelAcceptorExtension>(*socket_interface_, context_, config_);
+  socket_manager_ = std::make_unique<UpstreamSocketManager>(dispatcher_, extension_.get());
+
+  Event::PostCb posted_cb;
+  EXPECT_CALL(dispatcher_, post(_)).WillOnce([&](Event::PostCb cb) { posted_cb = std::move(cb); });
+
+  setNodeConnCount(socket_manager_.get(), "eph-handoff", 1);
+  socket_manager_->handoffSocketToWorker("eph-handoff", "eph-handoff", createMockSocket(301),
+                                         std::chrono::seconds(10), "", "", "",
+                                         /*skip_detailed_stats=*/true);
+  ASSERT_TRUE(posted_cb != nullptr);
+  posted_cb();
+
+  for (const auto& gauge : stats_store_.gauges()) {
+    EXPECT_EQ(gauge->name().find("eph-handoff"), std::string::npos) << gauge->name();
+  }
+  socket_manager_->markSocketDead(301);
+  for (const auto& gauge : stats_store_.gauges()) {
+    EXPECT_EQ(gauge->name().find("eph-handoff"), std::string::npos) << gauge->name();
+  }
+}
+
 } // namespace ReverseConnection.
 } // namespace Bootstrap.
 } // namespace Extensions.

@@ -132,6 +132,9 @@ public:
   // Returns whether worker-thread rebalancing should be skipped for accepted connections.
   bool skipRebalancing() const { return skip_rebalancing_; }
 
+  // Returns whether detailed per-node/per-cluster stats should be suppressed for accepted tunnels.
+  bool skipDetailedStats() const { return skip_detailed_stats_; }
+
 private:
   ReverseTunnelFilterConfig(
       const envoy::extensions::filters::network::reverse_tunnel::v3::ReverseTunnel& proto_config,
@@ -159,6 +162,7 @@ private:
   const bool use_http_upgrade_{false};
 
   const bool skip_rebalancing_{false};
+  const bool skip_detailed_stats_{false};
 
   // Whether this filter enforces the per-node concurrent connection cap (owned by the upstream
   // socket interface bootstrap extension) before completing a reverse tunnel handshake.
