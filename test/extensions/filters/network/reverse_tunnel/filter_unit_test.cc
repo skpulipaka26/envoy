@@ -2654,6 +2654,44 @@ TEST_F(ReverseTunnelFilterWithUpstreamTest, ConnectionLimitEnforcedPerNode) {
   EXPECT_TRUE(cfg->validateConnectionLimit("other-node", ""));
 }
 
+// A non-zero filter-level `max_connections_per_node` overrides both an unlimited (0) bootstrap cap
+// and a different non-zero bootstrap cap when forwarded through `validateConnectionLimit()`.
+TEST_F(ReverseTunnelFilterWithUpstreamTest, ConnectionLimitPerFilterOverride) {
+  auto* socket_manager = upstream_thread_local_registry_->socketManager();
+  ASSERT_NE(socket_manager, nullptr);
+
+  // Bootstrap cap is 0 (unlimited), filter override is 2.
+  socket_manager->setMaxConnectionsPerNode(0);
+
+  proto_config_.set_enable_connection_limit(true);
+  proto_config_.set_max_connections_per_node(2);
+  auto config_or_error = ReverseTunnelFilterConfig::create(proto_config_, factory_context_);
+  ASSERT_TRUE(config_or_error.ok());
+  auto cfg_cap2 = config_or_error.value();
+
+  const std::string node = "node-override";
+  EXPECT_TRUE(cfg_cap2->validateConnectionLimit(node, ""));
+
+  socket_manager->addConnectionSocket(node, "cluster", createUpstreamSocket(1101),
+                                      std::chrono::seconds(30));
+  EXPECT_TRUE(cfg_cap2->validateConnectionLimit(node, ""));
+
+  socket_manager->addConnectionSocket(node, "cluster", createUpstreamSocket(1102),
+                                      std::chrono::seconds(30));
+  EXPECT_FALSE(cfg_cap2->validateConnectionLimit(node, ""));
+
+  // Filter override takes precedence over a higher bootstrap cap (10 > 2).
+  socket_manager->setMaxConnectionsPerNode(10);
+  EXPECT_FALSE(cfg_cap2->validateConnectionLimit(node, ""));
+
+  // Filter override also takes precedence over a lower bootstrap cap (1 < 3).
+  socket_manager->setMaxConnectionsPerNode(1);
+  proto_config_.set_max_connections_per_node(3);
+  auto cap3_or_error = ReverseTunnelFilterConfig::create(proto_config_, factory_context_);
+  ASSERT_TRUE(cap3_or_error.ok());
+  EXPECT_TRUE(cap3_or_error.value()->validateConnectionLimit(node, ""));
+}
+
 // When the connection limit is enabled but the upstream socket manager is unavailable, the check
 // fails closed (rejects).
 TEST_F(ReverseTunnelFilterUnitTest, ConnectionLimitFailsClosedWithoutSocketManager) {

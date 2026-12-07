@@ -98,7 +98,7 @@ message Validation {
 // Configuration for the reverse tunnel network filter.
 // This filter handles reverse tunnel connection acceptance and rejection by processing
 // HTTP requests where required identification values are provided via HTTP headers.
-// [#next-free-field: 14]
+// [#next-free-field: 15]
 message ReverseTunnel {
   // Ping interval for health checks on established reverse tunnel connections.
   // If not specified, defaults to ``2 seconds``.
@@ -171,10 +171,12 @@ message ReverseTunnel {
   // <envoy_v3_api_msg_extensions.filters.common.jwks.v3.JwtHandshakeValidator>`.
   common.jwks.v3.JwtHandshakeValidator jwt_validator = 10;
 
-  // Enforces the per-node concurrent connection cap (``max_connections_per_node``, configured on
-  // the ``UpstreamReverseConnectionSocketInterface`` bootstrap extension) for tunnels accepted by
-  // this filter. The cap is checked on the accepting worker but the connection is counted on the
-  // worker it is finally rebalanced to, so it is best-effort unless ``skip_rebalancing`` is ``true``.
+  // Enforces the per-node concurrent connection cap for tunnels accepted by this filter. Uses this
+  // filter's ``max_connections_per_node`` when non-zero, or falls back to
+  // ``max_connections_per_node`` on the ``UpstreamReverseConnectionSocketInterface`` bootstrap
+  // extension. The cap is evaluated against the worker's shared per-node/per-tenant connection
+  // count on the accepting worker, while the connection is counted on the worker it is finally
+  // rebalanced to, so it is best-effort unless ``skip_rebalancing`` is ``true``.
   // Default: false.
   bool enable_connection_limit = 9;
 
@@ -194,4 +196,17 @@ message ReverseTunnel {
   // detailed per-cluster stats.
   // Defaults to ``false``.
   bool skip_detailed_stats = 13;
+
+  // Optional per-filter override for the maximum number of concurrently accepted reverse
+  // connections per node (and per tenant when tenant isolation is enabled) on each worker thread.
+  // When non-zero and ``enable_connection_limit`` is ``true``, this value overrides
+  // ``max_connections_per_node`` on the ``UpstreamReverseConnectionSocketInterface`` bootstrap
+  // extension, allowing different listener filter chains to enforce distinct caps without
+  // restarting Envoy. When ``0`` (default), the bootstrap extension's
+  // ``max_connections_per_node`` is used.
+  //
+  // Note: this override only changes the admission threshold evaluated by this filter chain; the
+  // active connection count for a node (or node/tenant pair) is shared across all filter chains on
+  // the worker thread rather than tracked as an independent per-filter budget.
+  uint32 max_connections_per_node = 14;
 }

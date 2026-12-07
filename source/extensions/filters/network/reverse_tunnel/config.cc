@@ -43,12 +43,13 @@ absl::Status ReverseTunnelFilterConfigFactory::validateConfig(
         "reverse_tunnel: the upstream reverse_tunnel socket interface bootstrap extension "
         "(UpstreamReverseConnectionSocketInterface) is not configured");
   }
-  // When the per-node connection cap is enforced it must be set on the extension.
-  if (proto_config.enable_connection_limit() &&
+  // When the per-node connection cap is enforced a non-zero cap must be set on either the filter
+  // or the bootstrap extension.
+  if (proto_config.enable_connection_limit() && proto_config.max_connections_per_node() == 0 &&
       acceptor->getExtension()->maxConnectionsPerNode() == 0) {
     return absl::InvalidArgumentError(
-        "reverse_tunnel: enable_connection_limit is set but max_connections_per_node is 0 on the "
-        "UpstreamReverseConnectionSocketInterface bootstrap extension");
+        "reverse_tunnel: enable_connection_limit is set but max_connections_per_node is 0 on both "
+        "the filter and the UpstreamReverseConnectionSocketInterface bootstrap extension");
   }
   return absl::OkStatus();
 }
