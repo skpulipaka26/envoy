@@ -3094,6 +3094,7 @@ TEST_F(TestUpstreamSocketManager, SkipDetailedStatsCountsOnlyNormalSocketsOfANod
 
   socket_manager_->markSocketDead(402);
   EXPECT_EQ(node_gauge(), 0);
+}
 
 TEST_F(TestUpstreamSocketManager, HandoffKeepsThePingInterval) {
   Event::PostCb posted_cb;
