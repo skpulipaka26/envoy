@@ -234,6 +234,11 @@ void UpstreamSocketManager::addConnectionSocket(
     extension->updateConnectionStats(scoped_node_id, scoped_cluster_id, true /* increment */,
                                      tenant_isolation_enabled_,
                                      /*emit_detailed_stats=*/!skip_detailed_stats);
+    // The idle gauge is per cluster, so a skip_detailed_stats socket stays out of it.
+    if (!skip_detailed_stats) {
+      extension->updateIdleSocketStats(node_to_cluster_map_[scoped_node_id], true /* increment */,
+                                       tenant_isolation_enabled_);
+    }
     extension->emitSyntheticLifecycleLog(kLifecycleEventTunnelSetup, fd_to_lifecycle_info_[fd],
                                          dispatcher_.timeSource(),
                                          AccessLog::AccessLogType::TcpUpstreamConnected);
@@ -312,6 +317,10 @@ UpstreamSocketManager::getConnectionSocket(const std::string& node_id) {
   const int fd = socket->ioHandle().fdDoNotUse();
   if (counted_idle_fds_.erase(fd) != 0) {
     decrementIdleCount(node_id);
+  }
+  if (auto* extension = getUpstreamExtension();
+      extension != nullptr && !skip_detailed_stats_fds_.contains(fd)) {
+    extension->updateIdleSocketStats(cluster_id, false /* increment */, tenant_isolation_enabled_);
   }
   const std::string& remoteConnectionKey =
       socket->connectionInfoProvider().remoteAddress()->asString();
@@ -555,6 +564,10 @@ void UpstreamSocketManager::markSocketDead(const int fd) {
     fd_to_socket_it_map_.erase(socket_it);
     if (counted_idle_fds_.erase(fd) != 0) {
       decrementIdleCount(node_id);
+    }
+    if (extension != nullptr && !skip_detailed_stats_fds_.contains(fd)) {
+      extension->updateIdleSocketStats(getClusterForNode(node_id), false /* increment */,
+                                       tenant_isolation_enabled_);
     }
 
     fd_to_event_map_.erase(fd);
